@@ -11,13 +11,16 @@ module SAR_Logic #(parameter bits=8)(
     input wire ena,// Start pulse from external logic
     input wire comparator_out,  // Output from the analog comparator (digital 0 or 1)
     output reg [bits-1:0] digital_out, // The final digital value (e.g., 8-bit)
-    output wire conversion_done            // End of Conversion signal
+	output wire [0] conversion_done,  // IOs: Output path
+	output wire [0] uio_oe, // IOs: Enable path (active high: 0=input, 1=output)
+            // End of Conversion signal
 );
     // Internal registers and wires for control and data
     reg [bits-1:0] sar_reg;       // The successive approximation register
     reg [bits-1:0] mask;          // A mask to target the current bit being tested
     reg [2:0] bit_index;       // To track the current bit position
     reg converting;            // FSM state indicator
+	wire uio_oe=1;
 
     // FSM logic and sequential updates
     always @(posedge clk or posedge reset) begin
