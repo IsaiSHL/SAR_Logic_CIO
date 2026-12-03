@@ -7,8 +7,8 @@
 
 module SAR_Logic #(parameter bits=8)(
     input wire clk,             // System clock
-    input wire reset,           // Reset signal
-    input wire start_conversion,// Start pulse from external logic
+    input wire rst_n,           // Reset signal
+    input wire ena,// Start pulse from external logic
     input wire comparator_out,  // Output from the analog comparator (digital 0 or 1)
     output reg [bits-1:0] digital_out, // The final digital value (e.g., 8-bit)
     output wire conversion_done            // End of Conversion signal
