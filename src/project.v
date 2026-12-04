@@ -5,59 +5,70 @@
 
 `default_nettype none
 
-module SAR_Logic #(parameter bits=8)(
-    input wire clk,             // System clock
-    input wire rst_n,           // Reset signal
-    input wire ena,// Start pulse from external logic
-    input wire comparator_out,  // Output from the analog comparator (digital 0 or 1)
-    output reg [bits-1:0] digital_out, // The final digital value (e.g., 8-bit)
-	output wire [0] conversion_done,  // IOs: Output path
-	output wire [0] uio_oe, // IOs: Enable path (active high: 0=input, 1=output)
-            // End of Conversion signal
+module tt_um_sar_logic (
+    input  wire [7:0] ui_in,    // Dedicated inputs
+    output wire [7:0] uo_out,   // Dedicated outputs
+    input  wire [7:0] uio_in,   // IOs: Input path
+    output wire [7:0] uio_out,  // IOs: Output path
+    output wire [7:0] uio_oe,   // IOs: Enable path (active high: 0=input, 1=output)
+    input  wire       ena,      // always 1 when the design is powered, so you can ignore it
+    input  wire       clk,      // clock
+    input  wire       rst_n     // reset_n - low to reset
 );
-    // Internal registers and wires for control and data
-    reg [bits-1:0] sar_reg;       // The successive approximation register
-    reg [bits-1:0] mask;          // A mask to target the current bit being tested
-    reg [2:0] bit_index;       // To track the current bit position
-    reg converting;            // FSM state indicator
-	wire uio_oe=1;
 
-    // FSM logic and sequential updates
-    always @(posedge clk or posedge reset) begin
-        if (reset) begin
-            sar_reg <= 0;
-            converting <= 0;
-            bit_index <= 0;
-            mask <= 0;
+    // Mapeo de pines dedicados de entrada (ui_in)
+    wire start_conversion = ui_in[0]; // Pulso o nivel alto para iniciar conversión
+    wire comparator_out   = ui_in[1]; // Salida digital del comparador analógico (0 o 1)
+
+    // Registros internos de la máquina de estados SAR
+    reg [7:0] sar_reg;     // Bits ya decididos
+    reg [7:0] mask;        // Máscara del bit actual en prueba
+    reg [2:0] bit_index;   // Índice del bit actual (7 down to 0)
+    reg       converting;  // 1 = convirtiendo, 0 = en espera / terminado
+
+    // Lógica secuencial del SAR (reset activo en bajo: !rst_n)
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            sar_reg    <= 8'b0000_0000;
+            mask       <= 8'b0000_0000;
+            bit_index  <= 3'd0;
+            converting <= 1'b0;
         end else begin
-            if (start_conversion) begin
-                converting <= 1;
-                sar_reg <= 0; // or set MSB to 1 immediately depending on exact algorithm variation
-                mask <= (1 << (bits-1)); // Start with MSB mask
-                bit_index <= bits-1;
+            if (!converting && start_conversion) begin
+                // Inicio de conversión: prepara prueba del MSB (bit 7)
+                converting <= 1'b1;
+                sar_reg    <= 8'b0000_0000;
+                mask       <= 8'b1000_0000;
+                bit_index  <= 3'd7;
             end else if (converting) begin
-                // The core SAR algorithm logic goes here, using comparator_out
-                // and updating sar_reg based on the current mask.
-                // This usually requires a few clock cycles per bit in practice.
-                // A simplified representation:
-                if (comparator_out == 1'b1) begin
-                    // If Vin > Vdac, keep the current trial bit set
+                // Si Vin > Vdac (comparator_out == 1), conserva el bit probado en 1
+                if (comparator_out) begin
                     sar_reg <= sar_reg | mask;
                 end
-                // Move to the next bit
-                mask <= (mask >> 1);
-                bit_index <= bit_index - 1;
 
-                if (bit_index == 0) begin
-                    converting <= 0; // Conversion is done
+                // Avanza al siguiente bit hacia la derecha
+                mask      <= (mask >> 1);
+                bit_index <= bit_index - 3'd1;
+
+                // Si acabamos de evaluar el LSB (bit 0), termina la conversión
+                if (bit_index == 3'd0) begin
+                    converting <= 1'b0;
                 end
             end
         end
     end
-    
-    // Assign final output and EOC signal 
-	 
-    assign digital_out = sar_reg; // Output the final value when conversion ends
-    assign conversion_done = ~converting;     // EOC is high when not converting
-      
+
+    // Salidas dedicadas (uo_out[7:0]):
+    // Durante la conversión envía (sar_reg | mask) para que el DAC externo evalúe el bit de prueba.
+    // Al terminar (converting == 0), mask es 0, por lo que mantiene el resultado digital final.
+    assign uo_out = sar_reg | mask;
+
+    // Pines bidireccionales (uio):
+    // Configuramos uio[0] como salida para la bandera conversion_done (EOC) y el resto como entradas (0)
+    assign uio_oe  = 8'b0000_0001;
+    assign uio_out = {7'b000_0000, ~converting}; // uio_out[0] = 1 cuando termina
+
+    // Lista de entradas no utilizadas para evitar advertencias del sintetizador (Verilator / Yosys)
+    wire _unused = &{ena, ui_in[7:2], uio_in, 1'b0};
+
 endmodule
